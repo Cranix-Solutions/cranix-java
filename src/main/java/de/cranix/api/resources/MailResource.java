@@ -112,6 +112,32 @@ public class MailResource {
 	}
 
 	@GET
+	@Path("search")
+	@ApiOperation(value = "Searches messages in the current user's mailbox.")
+	@ApiResponses(value = {
+		@ApiResponse(code = 500, message = "Server broken, please contact administrator")
+	})
+	@RolesAllowed("mail.use")
+	public List<MailMessage> searchMessages(
+		@ApiParam(hidden = true) @Auth Session session,
+		@QueryParam("query") String query,
+		@QueryParam("folder") String folder,
+		@QueryParam("limit") Integer limit,
+		@QueryParam("offset") Integer offset
+	) {
+		EntityManager em = CrxEntityManagerFactory.instance().createEntityManager();
+		try {
+			int l = (limit == null || limit <= 0) ? 50 : limit;
+			int o = (offset == null || offset < 0) ? 0 : offset;
+			return new MailService(session, em).searchMessages(query, folder, l, o);
+		} catch (Exception e) {
+			throw mailError("searchMessages", e);
+		} finally {
+			em.close();
+		}
+	}
+
+	@GET
 	@Path("message/{folder}/{uid}")
 	@ApiOperation(value = "Gets a single message inclusive its body and attachments.")
 	@ApiResponses(value = {

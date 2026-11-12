@@ -22,6 +22,12 @@ import jakarta.mail.PasswordAuthentication;
 import jakarta.mail.Store;
 import jakarta.mail.Transport;
 import jakarta.mail.UIDFolder;
+import jakarta.mail.search.BodyTerm;
+import jakarta.mail.search.FromStringTerm;
+import jakarta.mail.search.OrTerm;
+import jakarta.mail.search.RecipientStringTerm;
+import jakarta.mail.search.SearchTerm;
+import jakarta.mail.search.SubjectTerm;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
@@ -377,6 +383,85 @@ public class MailService extends Service {
             }
         }
         return messages;
+    }
+
+    public List<MailMessage> searchMessages(String query, String folderName, int limit, int offset) throws Exception {
+        List<MailMessage> messages = new ArrayList<MailMessage>();
+        if (query == null || query.trim().isEmpty()) {
+            return messages;
+        }
+        String searchText = query.trim();
+        SearchTerm term = new OrTerm(new SearchTerm[] {
+                new FromStringTerm(searchText),
+                new SubjectTerm(searchText),
+                new RecipientStringTerm(Message.RecipientType.TO, searchText),
+                new RecipientStringTerm(Message.RecipientType.CC, searchText),
+                new RecipientStringTerm(Message.RecipientType.BCC, searchText),
+                new BodyTerm(searchText)
+        });
+        Store store = null;
+        try {
+            store = openStore();
+            List<Folder> folders = new ArrayList<Folder>();
+            if (folderName != null && !folderName.trim().isEmpty()) {
+                Folder folder = store.getFolder(folderName);
+                if (folder == null || !folder.exists()) {
+                    throw new Exception("Folder not found: " + folderName);
+                }
+                folders.add(folder);
+            } else {
+                Folder defaultFolder = store.getDefaultFolder();
+                for (Folder folder : defaultFolder.list("*")) {
+                    if ((folder.getType() & Folder.HOLDS_MESSAGES) == 0) {
+                        continue;
+                    }
+                    folders.add(folder);
+                }
+            }
+            for (Folder folder : folders) {
+                try {
+                    if (folder.isOpen()) {
+                        folder.close(false);
+                    }
+                    folder.open(Folder.READ_ONLY);
+                    Message[] msgs = folder.search(term);
+                    for (Message message : msgs) {
+                        messages.add(toSummary(folder.getFullName(), message));
+                    }
+                } catch (Exception e) {
+                    logger.error("Can not search folder " + folder.getFullName() + ": " + e.getMessage());
+                } finally {
+                    if (folder.isOpen()) {
+                        folder.close(false);
+                    }
+                }
+            }
+            messages.sort((a, b) -> {
+                Date da = a.getDate();
+                Date db = b.getDate();
+                if (da == null && db == null) {
+                    return 0;
+                }
+                if (da == null) {
+                    return 1;
+                }
+                if (db == null) {
+                    return -1;
+                }
+                return db.compareTo(da);
+            });
+            if (offset >= messages.size()) {
+                return new ArrayList<MailMessage>();
+            }
+            int end = Math.min(offset + limit, messages.size());
+            return new ArrayList<MailMessage>(messages.subList(offset, end));
+        } catch (Exception e) {
+            throw new Exception(mailErrorMessage(e, getImapPort()), e);
+        } finally {
+            if (store != null && store.isConnected()) {
+                store.close();
+            }
+        }
     }
 
     private MailMessage toSummary(String folderName, Message message) {
