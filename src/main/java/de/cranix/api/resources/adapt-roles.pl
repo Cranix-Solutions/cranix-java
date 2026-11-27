@@ -8,6 +8,7 @@ my @GROUPTYPES = ( 'primary', 'class', 'workgroup', 'guests' );
 my @ROLES_TO_DELETE = ('education.groups', 'education.guestusers', 'education.rooms', 'education.users', 'user.guestusers');
 
 my $hroles = {};
+$hroles->{'cephalix.support'} = 1;
 my $forTeachers = {};
 $forTeachers->{'crxnote.use'} = 1;
 $forTeachers->{'calendar.use'} = 1;
@@ -30,13 +31,14 @@ foreach( @ROLES )
 	}
 
 }
-foreach( sort keys %$hroles )
-{
-	print "/usr/sbin/crx_api.sh PUT  system/enumerates/apiAcl/$_\n";
-}
 print "mkdir -p /var/adm/cranix/roles-adapted\n";
 foreach( sort keys %$hroles )
 {
+	print "/usr/sbin/crx_api.sh PUT  system/enumerates/apiAcl/$_\n";
+	#Roles which must not be activated immediately
+        if( /mail.use|cephalix.support/ ){
+                continue;
+        }
 	my $path = "/var/adm/cranix/roles-adapted/1-$_";
 	print "test -e $path || ( touch $path; /usr/sbin/crx_api.sh POST system/acls/groups/1 '{\"acl\":\"$_\",\"allowed\":true,\"userId\":null,\"groupId\":1}' )\n";
 }

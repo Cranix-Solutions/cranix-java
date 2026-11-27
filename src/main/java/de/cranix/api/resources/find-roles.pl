@@ -7,6 +7,7 @@ my @USERROLES  = ( 'students', 'teachers', 'sysadmins', 'workstations', 'guests'
 my @GROUPTYPES = ( 'primary', 'class', 'workgroup', 'guests' );
 
 my $hroles = {};
+$hroles->{'cephalix.support'} = 1;
 my $forTeachers = {};
 $forTeachers->{'crxnote.use'} = 1;
 $forTeachers->{'calendar.use'} = 1;
@@ -32,9 +33,10 @@ foreach( split /\n/, $ROLES )
 foreach( sort keys %$hroles )
 {
 	print "INSERT INTO Enumerates SET name='apiAcl',value='$_';\n";
-}
-foreach( sort keys %$hroles )
-{
+	#Roles which must not be activated immediately
+	if( /mail.use|cephalix.support|crxticket/ ){
+                continue;
+        }
 	print "INSERT INTO Acls SET group_id=1,acl='$_',allowed='Y';\n";
 }
 
