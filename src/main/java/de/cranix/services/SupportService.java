@@ -45,6 +45,9 @@ public class SupportService extends Service {
             supportRequest.setRegcode(regCode);
             supportRequest.setCranixUserId(this.session.getUser().getId());
         }
+        if (supportRequest.getFullName() == null || supportRequest.getFullName().isEmpty()) {
+            supportRequest.setFullName(this.session.getUser().getFullName());
+        }
         if (supportRequest.getProduct() == null || supportRequest.getProduct().isEmpty()) {
             supportRequest.setProduct("CRANIX");
         }

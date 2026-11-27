@@ -5,7 +5,9 @@ package de.cranix.dao;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class SupportRequest {
@@ -19,6 +21,9 @@ public class SupportRequest {
 	private String regcode		= "";
 
 	private String product		= "CRANIX";
+	private String fullName		= "";
+	/* Legacy name fields. Kept so not-yet-updated CRANIX servers, which still send
+	 * firstname and lastname, can deliver the name. getFullName() falls back to these. */
 	private String firstname	= "";
 	private String lastname		= "";
 	private String company		= "";
@@ -33,7 +38,8 @@ public class SupportRequest {
 	private String attachmentName	= "";
 	private Date created;
 	private Long cranixUserId   = null;
-	private Long cranixDeviceId = null;
+	private List<Long> cranixDeviceIds = new ArrayList<Long>();
+	private List<Long> cranixRoomIds   = new ArrayList<Long>();
 
 	@Override
 	public String toString() {
@@ -125,18 +131,57 @@ public class SupportRequest {
 		this.product = product;
 	}
 
+	public String getFullName() {
+		if (fullName != null && !fullName.trim().isEmpty()) {
+			return fullName;
+		}
+		StringBuilder sb = new StringBuilder();
+		if (firstname != null && !firstname.trim().isEmpty()) {
+			sb.append(firstname.trim());
+		}
+		if (lastname != null && !lastname.trim().isEmpty()) {
+			if (sb.length() > 0) {
+				sb.append(' ');
+			}
+			sb.append(lastname.trim());
+		}
+		return sb.toString();
+	}
+
+	public void setFullName(String fullName) {
+		this.fullName = fullName;
+	}
+
+	/**
+	 * @deprecated Kept for compatibility with not-yet-updated CRANIX servers.
+	 *             Use {@link #getFullName()} instead.
+	 */
+	@Deprecated
 	public String getFirstname() {
 		return firstname;
 	}
 
+	/**
+	 * @deprecated Kept for compatibility with not-yet-updated CRANIX servers.
+	 */
+	@Deprecated
 	public void setFirstname(String firstname) {
 		this.firstname = firstname;
 	}
 
+	/**
+	 * @deprecated Kept for compatibility with not-yet-updated CRANIX servers.
+	 *             Use {@link #getFullName()} instead.
+	 */
+	@Deprecated
 	public String getLastname() {
 		return lastname;
 	}
 
+	/**
+	 * @deprecated Kept for compatibility with not-yet-updated CRANIX servers.
+	 */
+	@Deprecated
 	public void setLastname(String lastname) {
 		this.lastname = lastname;
 	}
@@ -189,11 +234,19 @@ public class SupportRequest {
 		this.cranixUserId = cranixUserId;
 	}
 
-	public Long getCranixDeviceId() {
-		return cranixDeviceId;
+	public List<Long> getCranixDeviceIds() {
+		return cranixDeviceIds;
 	}
 
-	public void setCranixDeviceId(Long cranixDeviceId) {
-		this.cranixDeviceId = cranixDeviceId;
+	public void setCranixDeviceIds(List<Long> cranixDeviceIds) {
+		this.cranixDeviceIds = cranixDeviceIds;
+	}
+
+	public List<Long> getCranixRoomIds() {
+		return cranixRoomIds;
+	}
+
+	public void setCranixRoomIds(List<Long> cranixRoomIds) {
+		this.cranixRoomIds = cranixRoomIds;
 	}
 }
