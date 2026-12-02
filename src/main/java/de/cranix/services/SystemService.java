@@ -676,6 +676,15 @@ public class SystemService extends Service {
         return acls;
     }
 
+    /**
+     * Returns all acls which are assigned to a group or a user.
+     *
+     * @return The list of the assigned acls.
+     */
+    public List<Acl> getAllAcls() {
+        return this.em.createNamedQuery("Acl.findAll", Acl.class).getResultList();
+    }
+
     public List<Acl> getAclsOfGroup(Long groupId) {
         return new GroupService(this.session, this.em).getById(groupId).getAcls();
     }
