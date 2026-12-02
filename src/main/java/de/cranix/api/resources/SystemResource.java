@@ -986,6 +986,20 @@ public class SystemResource {
 	}
 
 	@GET
+	@Path("acls/assigned")
+	@ApiOperation(value = "Get all acls which are assigned to a group or a user.")
+	@ApiResponses(value = {
+		@ApiResponse(code = 500, message = "Server broken, please contact administrator")
+	})
+	@RolesAllowed("system.acls")
+	public List<Acl> getAssignedAcls( @ApiParam(hidden = true) @Auth Session session) {
+		EntityManager em = CrxEntityManagerFactory.instance().createEntityManager();
+		List<Acl> resp = new SystemService(session,em).getAllAcls();
+		em.close();
+		return resp;
+	}
+
+	@GET
 	@Path("acls/groups/{groupId}")
 	@ApiOperation(value = "Get the acls of a group.")
 	@ApiResponses(value = {
