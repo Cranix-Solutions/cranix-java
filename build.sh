@@ -10,7 +10,7 @@ if [ "$1" ]; then
         if [ "$2" ]; then
            PORT=$2
         fi
-	scp -P $PORT target/cranix-16.0.jar root@$1:/opt/cranix-java/lib/cranix.jar
+	scp -O -P $PORT target/cranix-16.0.jar root@$1:/opt/cranix-java/lib/cranix.jar
 	ssh -p $PORT root@$1 systemctl restart cranix-api
 fi
 echo  -n "Do you want to check in (y/n)?"
