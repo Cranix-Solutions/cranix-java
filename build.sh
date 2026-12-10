@@ -36,8 +36,11 @@ mkdir -p cranix-java/data/updates/
 rsync -a bin/                      cranix-java/bin/
 rsync -a conf/                     cranix-java/conf/
 cd src/main/java/de/cranix/api/resources/
-./find-roles.pl >>  ${HERE}/cranix-java/data/school-inserts.sql
-./find-roles.pl >>  ${HERE}/cranix-java/data/business-inserts.sql
+FR=$(mktemp)
+./find-roles.pl ${HERE}/cranix-java/data/school-inserts.sql ${HERE}/cranix-java/data/business-inserts.sql > ${FR}
+cat ${FR} >> ${HERE}/cranix-java/data/school-inserts.sql
+cat ${FR} >> ${HERE}/cranix-java/data/business-inserts.sql
+rm -f ${FR}
 ./adapt-roles.pl >  ${HERE}/cranix-java/data/updates/adapt-roles.sh
 chmod 755 ${HERE}/cranix-java/data/updates/adapt-roles.sh
 cd ${HERE}

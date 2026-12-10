@@ -37,7 +37,7 @@ foreach( sort keys %$hroles )
 	print "/usr/sbin/crx_api.sh PUT  system/enumerates/apiAcl/$_\n";
 	#Roles which must not be activated immediately
         if( /mail.use|cephalix.support/ ){
-                continue;
+                next;
         }
 	my $path = "/var/adm/cranix/roles-adapted/1-$_";
 	print "test -e $path || ( touch $path; /usr/sbin/crx_api.sh POST system/acls/groups/1 '{\"acl\":\"$_\",\"allowed\":true,\"userId\":null,\"groupId\":1}' )\n";
