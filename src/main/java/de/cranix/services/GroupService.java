@@ -276,9 +276,8 @@ public class GroupService extends Service {
     /**
      * Import groups from a CSV file. This MUST have following format:
      * Separator: semicolon
-     * No header
+     * An optional header line will be ignored
      * All fields are mandatory
-     * No header
      * Fields: name;description;group type;member
      * Member: space separated list of user names (uid)
      * Group Type: can be class, primary or workgroup
@@ -301,8 +300,16 @@ public class GroupService extends Service {
             return new CrxResponse("ERROR", e.getMessage());
         }
         int count = 0;
+        boolean first = true;
         for (String line : importFile) {
             String[] values = line.split(";");
+            if (first) {
+                first = false;
+                //The first line can be an optional header line.
+                if (values.length > 0 && values[0].trim().equalsIgnoreCase("name")) {
+                    continue;
+                }
+            }
             count++;
             if (values.length < 3) {
                 logger.error("importGroups bad line: " + count + ":" + line);

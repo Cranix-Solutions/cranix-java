@@ -179,7 +179,7 @@ public class GroupResource {
     @ApiOperation(
 	value = "Import groups from a CSV file. This MUST have following format:",
 		notes = "* Separator is the semicolon ';'.<br>" +
-                    "* No header line must be provided.<br>" +
+                    "* A header line is optional and will be ignored.<br>" +
                     "* Fields: name;description;group type;member.<br>" +
                     "* Group Type: San be class, primary or workgroup.<br>" +
                     "* Member: Space separated list of user names (uid).<br>" +
