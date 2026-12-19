@@ -29,6 +29,7 @@ public interface CranixConstants {
 	static String cranix2faConfig  = "/etc/sysconfig/CRX_2FA";
 	static String cranixIDConfig   = "/etc/sysconfig/CRX_ID";
 	static String cranixPTMConfig  = "/etc/sysconfig/CRX_PTM";
+	static String cranixMailConfig = "/etc/sysconfig/CRX_MAIL";
 	static String cranixSysPrefix  = "CRANIX_";
 	static String cranixFwConfig   = "/etc/cranix-firewall.conf";
 	static String cranixAdm        = "/var/adm/cranix/";

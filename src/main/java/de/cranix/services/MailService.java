@@ -47,22 +47,41 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
+import static de.cranix.helper.CranixConstants.cranixMailConfig;
+
 public class MailService extends Service {
+
+    /**
+     * Configuration of the mail server read from /etc/sysconfig/CRX_MAIL.
+     * The file is only present if the webmailer is configured on this server.
+     */
+    private static Config mailConfig;
 
     public MailService(Session session, EntityManager em) {
         super(session, em);
+        if (mailConfig == null) {
+            mailConfig = new Config(cranixMailConfig, "");
+        }
     }
 
-    public String getMailServer() {
-        String mailserver = this.getConfigValue("MAILSERVER");
-        if (mailserver == null || mailserver.isEmpty()) {
-            mailserver = "localhost";
+    public String getImapServer() {
+        String server = mailConfig.getConfigValue("CRANIX_IMAP_SERVER");
+        if (server == null || server.isEmpty()) {
+            server = "localhost";
         }
-        return mailserver;
+        return server;
+    }
+
+    public String getSmtpServer() {
+        String server = mailConfig.getConfigValue("CRANIX_SMTP_SERVER");
+        if (server == null || server.isEmpty()) {
+            server = "localhost";
+        }
+        return server;
     }
 
     public String getMailDomain() {
-        String domain = this.getConfigValue("MAIL_DOMAIN");
+        String domain = mailConfig.getConfigValue("CRANIX_MAIL_DOMAIN");
         if (domain == null || domain.isEmpty()) {
             domain = this.getConfigValue("DOMAIN");
         }
@@ -87,7 +106,7 @@ public class MailService extends Service {
 
     private int getIntConfig(String key, int defaultValue) {
         try {
-            String value = this.getConfigValue(key);
+            String value = mailConfig.getConfigValue(key);
             if (value != null && !value.isEmpty()) {
                 return Integer.parseInt(value.trim());
             }
@@ -98,7 +117,7 @@ public class MailService extends Service {
     }
 
     private boolean getBoolConfig(String key, boolean defaultValue) {
-        String value = this.getConfigValue(key);
+        String value = mailConfig.getConfigValue(key);
         if (value == null || value.isEmpty()) {
             return defaultValue;
         }
@@ -106,30 +125,31 @@ public class MailService extends Service {
     }
 
     public int getImapPort() {
-        return getIntConfig("IMAP_PORT", 993);
+        return getIntConfig("CRANIX_IMAP_PORT", 993);
     }
 
     public int getSmtpPort() {
-        return getIntConfig("SMTP_PORT", 465);
+        return getIntConfig("CRANIX_SMTP_PORT", 465);
     }
 
     public String getImapSecurity() {
-        String value = this.getConfigValue("IMAP_SECURITY");
+        String value = mailConfig.getConfigValue("CRANIX_IMAP_SECURITY");
         return (value == null || value.isEmpty()) ? "ssl" : value.toLowerCase();
     }
 
     public String getSmtpSecurity() {
-        String value = this.getConfigValue("SMTP_SECURITY");
+        String value = mailConfig.getConfigValue("CRANIX_SMTP_SECURITY");
         return (value == null || value.isEmpty()) ? "ssl" : value.toLowerCase();
     }
 
     public boolean isTrustAll() {
-        return getBoolConfig("MAIL_TRUST_ALL", true);
+        return getBoolConfig("CRANIX_MAIL_TRUST_ALL", true);
     }
 
     public Map<String, String> getMailConfig() {
         Map<String, String> config = new LinkedHashMap<String, String>();
-        config.put("mailserver", getMailServer());
+        config.put("imapServer", getImapServer());
+        config.put("smtpServer", getSmtpServer());
         config.put("mailaddress", getMailAddress());
         config.put("username", getUserName());
         config.put("imapPort", String.valueOf(getImapPort()));
@@ -152,7 +172,7 @@ public class MailService extends Service {
         String proto = imapProtocol();
         Properties props = new Properties();
         props.put("mail.store.protocol", proto);
-        props.put("mail." + proto + ".host", getMailServer());
+        props.put("mail." + proto + ".host", getImapServer());
         props.put("mail." + proto + ".port", String.valueOf(getImapPort()));
         props.put("mail." + proto + ".connectiontimeout", "10000");
         props.put("mail." + proto + ".timeout", "30000");
@@ -170,7 +190,7 @@ public class MailService extends Service {
         String proto = smtpProtocol();
         Properties props = new Properties();
         props.put("mail.transport.protocol", proto);
-        props.put("mail." + proto + ".host", getMailServer());
+        props.put("mail." + proto + ".host", getSmtpServer());
         props.put("mail." + proto + ".port", String.valueOf(getSmtpPort()));
         props.put("mail." + proto + ".auth", "true");
         props.put("mail." + proto + ".connectiontimeout", "10000");
@@ -201,24 +221,24 @@ public class MailService extends Service {
     private Store openStore() throws Exception {
         jakarta.mail.Session mailSession = imapSession();
         Store store = mailSession.getStore(imapProtocol());
-        store.connect(getMailServer(), getImapPort(), getUserName(), getPassword());
+        store.connect(getImapServer(), getImapPort(), getUserName(), getPassword());
         return store;
     }
 
-    private String mailErrorMessage(Throwable e, int port) {
+    private String mailErrorMessage(Throwable e, String server, int port) {
         Throwable cause = e;
         while (cause != null) {
             if (cause instanceof AuthenticationFailedException) {
                 return "Authentication at the mail server failed.";
             }
             if (cause instanceof UnknownHostException) {
-                return "The mail server " + getMailServer() + " could not be found.";
+                return "The mail server " + server + " could not be found.";
             }
             if (cause instanceof SocketTimeoutException) {
-                return "Timeout while contacting the mail server " + getMailServer() + ".";
+                return "Timeout while contacting the mail server " + server + ".";
             }
             if (cause instanceof ConnectException || cause instanceof NoRouteToHostException) {
-                return "Cannot connect to the mail server " + getMailServer() + ":" + port + ".";
+                return "Cannot connect to the mail server " + server + ":" + port + ".";
             }
             cause = cause.getCause();
         }
@@ -239,7 +259,7 @@ public class MailService extends Service {
     }
 
     private CrxResponse mailError(Exception e) {
-        return new CrxResponse("ERROR", mailErrorMessage(e, getImapPort()));
+        return new CrxResponse("ERROR", mailErrorMessage(e, getImapServer(), getImapPort()));
     }
 
     private String folderType(String name) {
@@ -294,7 +314,7 @@ public class MailService extends Service {
                         unreadCount));
             }
         } catch (Exception e) {
-            throw new Exception(mailErrorMessage(e, getImapPort()), e);
+            throw new Exception(mailErrorMessage(e, getImapServer(), getImapPort()), e);
         } finally {
             if (store != null && store.isConnected()) {
                 store.close();
@@ -373,7 +393,7 @@ public class MailService extends Service {
                 messages.add(toSummary(folderName, msgs[i]));
             }
         } catch (Exception e) {
-            throw new Exception(mailErrorMessage(e, getImapPort()), e);
+            throw new Exception(mailErrorMessage(e, getImapServer(), getImapPort()), e);
         } finally {
             if (folder != null && folder.isOpen()) {
                 folder.close(false);
@@ -456,7 +476,7 @@ public class MailService extends Service {
             int end = Math.min(offset + limit, messages.size());
             return new ArrayList<MailMessage>(messages.subList(offset, end));
         } catch (Exception e) {
-            throw new Exception(mailErrorMessage(e, getImapPort()), e);
+            throw new Exception(mailErrorMessage(e, getImapServer(), getImapPort()), e);
         } finally {
             if (store != null && store.isConnected()) {
                 store.close();
@@ -538,7 +558,7 @@ public class MailService extends Service {
             mail.setHasAttachments(!mail.getAttachments().isEmpty());
             return mail;
         } catch (Exception e) {
-            throw new Exception(mailErrorMessage(e, getImapPort()), e);
+            throw new Exception(mailErrorMessage(e, getImapServer(), getImapPort()), e);
         } finally {
             if (folder != null && folder.isOpen()) {
                 folder.close(false);
@@ -649,7 +669,7 @@ public class MailService extends Service {
             InputStream is = attachments.get(partIndex).getInputStream();
             return is.readAllBytes();
         } catch (Exception e) {
-            throw new Exception(mailErrorMessage(e, getImapPort()), e);
+            throw new Exception(mailErrorMessage(e, getImapServer(), getImapPort()), e);
         } finally {
             if (folder != null && folder.isOpen()) {
                 folder.close(false);
@@ -695,15 +715,15 @@ public class MailService extends Service {
             }
             String proto = smtpProtocol();
             Transport transport = mailSession.getTransport(proto);
-            transport.connect(getMailServer(), getSmtpPort(), getUserName(), getPassword());
+            transport.connect(getSmtpServer(), getSmtpPort(), getUserName(), getPassword());
             transport.sendMessage(message, message.getAllRecipients());
             transport.close();
             appendToSent(message);
             return new CrxResponse("OK", "The mail was sent successfully.");
         } catch (Exception e) {
-            logger.warn("sendMail: " + mailErrorMessage(e, getSmtpPort()));
+            logger.warn("sendMail: " + mailErrorMessage(e, getSmtpServer(), getSmtpPort()));
             logger.debug("sendMail", e);
-            return new CrxResponse("ERROR", "The mail could not be sent: " + mailErrorMessage(e, getSmtpPort()));
+            return new CrxResponse("ERROR", "The mail could not be sent: " + mailErrorMessage(e, getSmtpServer(), getSmtpPort()));
         }
     }
 
@@ -767,7 +787,7 @@ public class MailService extends Service {
             }
             return new CrxResponse("OK", "The messages were deleted successfully.");
         } catch (Exception e) {
-            logger.warn("deleteMessages: " + mailErrorMessage(e, getImapPort()));
+            logger.warn("deleteMessages: " + mailErrorMessage(e, getImapServer(), getImapPort()));
             logger.debug("deleteMessages", e);
             return mailError(e);
         } finally {
@@ -823,7 +843,7 @@ public class MailService extends Service {
             }
             return new CrxResponse("OK", "The messages were moved successfully.");
         } catch (Exception e) {
-            logger.warn("moveMessages: " + mailErrorMessage(e, getImapPort()));
+            logger.warn("moveMessages: " + mailErrorMessage(e, getImapServer(), getImapPort()));
             logger.debug("moveMessages", e);
             return mailError(e);
         } finally {
@@ -859,7 +879,7 @@ public class MailService extends Service {
             message.setFlag(flag, value);
             return new CrxResponse("OK", successMessage);
         } catch (Exception e) {
-            logger.warn("setFlag: " + mailErrorMessage(e, getImapPort()));
+            logger.warn("setFlag: " + mailErrorMessage(e, getImapServer(), getImapPort()));
             logger.debug("setFlag", e);
             return mailError(e);
         } finally {
@@ -922,7 +942,7 @@ public class MailService extends Service {
             }
             return new CrxResponse("OK", "The folder was created successfully.");
         } catch (Exception e) {
-            logger.warn("createFolder: " + mailErrorMessage(e, getImapPort()));
+            logger.warn("createFolder: " + mailErrorMessage(e, getImapServer(), getImapPort()));
             logger.debug("createFolder", e);
             return mailError(e);
         } finally {
@@ -946,7 +966,7 @@ public class MailService extends Service {
             }
             return new CrxResponse("OK", "The folder was deleted successfully.");
         } catch (Exception e) {
-            logger.warn("deleteFolder: " + mailErrorMessage(e, getImapPort()));
+            logger.warn("deleteFolder: " + mailErrorMessage(e, getImapServer(), getImapPort()));
             logger.debug("deleteFolder", e);
             return mailError(e);
         } finally {

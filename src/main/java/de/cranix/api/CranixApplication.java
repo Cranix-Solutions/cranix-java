@@ -136,10 +136,6 @@ public class CranixApplication extends Application<ServerConfiguration> {
         final SystemResource systemResource = new SystemResource();
         environment.jersey().register(systemResource);
 
-	// TODO: we have to check if mailserver is configured
-        final MailResource mailResource = new MailResource();
-        environment.jersey().register(mailResource);
-
         final UserResource usersResource = new UserResource();
         environment.jersey().register(usersResource);
 
@@ -163,6 +159,11 @@ public class CranixApplication extends Application<ServerConfiguration> {
         if (config_file.exists()) {
             final CrxCalendarResource crxCalendarResource = new CrxCalendarResource();
             environment.jersey().register(crxCalendarResource);
+        }
+        config_file = new File(cranixMailConfig);
+        if (config_file.exists()) {
+            final MailResource mailResource = new MailResource();
+            environment.jersey().register(mailResource);
         }
         //Start some APIs only if they are configured.
         config_file = new File(cranixMdmConfig);
