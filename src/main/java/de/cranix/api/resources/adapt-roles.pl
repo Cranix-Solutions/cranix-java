@@ -57,6 +57,6 @@ foreach( @forStudents ) {
 
 for( @ROLES_TO_DELETE )
 {
-	print "echo 'DELETE FROM Enumerates WHERE value=\'$_\';'| mysql CRX\n";
-	print "echo 'DELETE FROM Acls WHERE Acl=\'$_\';'| mysql CRX\n";
+	print "echo \"DELETE FROM Enumerates WHERE value=\'$_\';\"'| /usr/bin/mariadb CRX\n";
+	print "echo \"'DELETE FROM Acls WHERE Acl=\'$_\';\"'| /usr/bin/mariadb CRX\n";
 }
