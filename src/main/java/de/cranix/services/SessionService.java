@@ -273,6 +273,7 @@ public class SessionService extends Service {
                 this.em.getTransaction().begin();
                 this.em.persist(obj);
                 this.em.getTransaction().commit();
+                this.em.getTransaction().begin();
                 User user = this.em.find(User.class, obj.getUserId());
                 Device device = obj.getDevice();
                 if (device != null) {
