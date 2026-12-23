@@ -6,8 +6,8 @@ import java.security.Principal;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
-
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import javax.persistence.*;
 
 
@@ -157,17 +157,21 @@ public class Session implements Principal {
 
 	@Override
 	public String toString() {
-		StringBuilder data = new StringBuilder();
-		if( this.device != null ) {
-			data.append("deviceId: '" + String.valueOf(this.device.getId())).append("' ");
-		} else {
-			data.append("deviceId: 'null' ");
+		try {
+			return new ObjectMapper().writeValueAsString(this);
+		} catch (Exception e) {
+			StringBuilder data = new StringBuilder();
+			if( this.device != null ) {
+				data.append("deviceId: '" + String.valueOf(this.device.getId())).append("' ");
+			} else {
+				data.append("deviceId: 'null' ");
+			}
+			data.append("userId: '" + String.valueOf(this.user.getId())).append("' ");
+			data.append("token: '" + this.token).append("' ");
+			data.append("mac: '" + this.mac).append("' ");
+			data.append("role: '" + this.role).append("' ");
+			return data.toString();
 		}
-		data.append("userId: '" + String.valueOf(this.user.getId())).append("' ");
-		data.append("token: '" + this.token).append("' ");
-		data.append("mac: '" + this.mac).append("' ");
-		data.append("role: '" + this.role).append("' ");
-		return data.toString();
 	}
 
 	public Room getRoom() {
