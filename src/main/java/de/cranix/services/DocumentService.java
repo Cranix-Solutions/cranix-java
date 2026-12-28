@@ -1081,9 +1081,10 @@ public CrxResponse addVersion(Long id, String comment,
 
     /**
      * Prefix of the gotoPath of a document share session. The trusted viewer
-     * page of a document is reachable under trusted/registerDocument/&lt;id&gt;.
+     * page of a document is reachable under
+     * trusted/externalDocumentAccess/&lt;id&gt;.
      */
-    public static final String SHARE_GOTO_PREFIX = "trusted/registerDocument/";
+    public static final String SHARE_GOTO_PREFIX = "trusted/externalDocumentAccess/";
 
     private String shareGotoPath(Long documentId) {
         return SHARE_GOTO_PREFIX + documentId;

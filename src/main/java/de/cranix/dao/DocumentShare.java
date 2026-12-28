@@ -9,7 +9,7 @@ import java.util.List;
 /**
  * External share of a document.
  * Each share owns a token session whose gotoPath points to the trusted viewer
- * page of the document (trusted/registerDocument/&lt;documentId&gt;). The share
+ * page of the document (trusted/externalDocumentAccess/&lt;documentId&gt;). The share
  * records who got access (an internal user and/or an email address), for how
  * long (validFrom / validUntil) and whether the recipient may write.
  */
