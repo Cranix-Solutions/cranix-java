@@ -1138,6 +1138,8 @@ public CrxResponse addVersion(Long id, String comment,
     /**
      * Creates an external share for a document: a token session limited to the
      * trusted viewer page and an email with the link is sent to the recipient.
+     * A recipient can be an internal user, an external email address or a group.
+     * Sharing with a group creates one share per member.
      */
     public CrxResponse share(Long documentId, DocumentShare request, String baseUrl) {
         Document document = em.find(Document.class, documentId);
@@ -1147,6 +1149,34 @@ public CrxResponse addVersion(Long id, String comment,
         if (!this.mayWrite(document)) {
             throw new WebApplicationException(403);
         }
+        Date validFrom = request.getValidFrom() == null ? new Date() : request.getValidFrom();
+        Date validUntil = request.getValidUntil();
+        if (validUntil != null && validUntil.before(validFrom)) {
+            return new CrxResponse("ERROR", "The end of the access must be after its begin.");
+        }
+        boolean mayWrite = Boolean.TRUE.equals(request.getMayWrite());
+
+        // Sharing with a group creates one share for every member of the group.
+        if (request.getGroupId() != null && request.getGroupId() > 0) {
+            Group group = em.find(Group.class, request.getGroupId());
+            if (group == null) {
+                return new CrxResponse("ERROR", "Group was not found.");
+            }
+            int count = 0;
+            for (User member : group.getUsers()) {
+                String email = (member.getEmailAddress() == null || member.getEmailAddress().isEmpty())
+                        ? member.getUid() : member.getEmailAddress();
+                if (this.createShareFor(document, member, group, email, mayWrite, validFrom, validUntil, baseUrl) != null) {
+                    count++;
+                }
+            }
+            if (count == 0) {
+                return new CrxResponse("ERROR", "The group has no members to share the document with.");
+            }
+            return new CrxResponse("OK", "The document was shared with " + count
+                    + " members of " + group.getName() + ".");
+        }
+
         User recipient = null;
         if (request.getUserId() != null && request.getUserId() > 0) {
             recipient = em.find(User.class, request.getUserId());
@@ -1159,31 +1189,36 @@ public CrxResponse addVersion(Long id, String comment,
             email = recipient.getEmailAddress() == null ? "" : recipient.getEmailAddress();
         }
         if (recipient == null && email.isEmpty()) {
-            return new CrxResponse("ERROR", "A user or an email address must be given.");
+            return new CrxResponse("ERROR", "A user, a group or an email address must be given.");
         }
         if (email.isEmpty()) {
             return new CrxResponse("ERROR", "No email address is known for the recipient.");
         }
-        Date validFrom = request.getValidFrom() == null ? new Date() : request.getValidFrom();
-        Date validUntil = request.getValidUntil();
-        if (validUntil != null && validUntil.before(validFrom)) {
-            return new CrxResponse("ERROR", "The end of the access must be after its begin.");
+        DocumentShare share = this.createShareFor(document, recipient, null, email, mayWrite, validFrom, validUntil, baseUrl);
+        if (share == null) {
+            return new CrxResponse("ERROR", "The access could not be stored.");
         }
+        return new CrxResponse("OK", "The document was shared with " + email + ".");
+    }
+
+    private DocumentShare createShareFor(Document document, User recipient, Group group, String email,
+                                         boolean mayWrite, Date validFrom, Date validUntil, String baseUrl) {
         SessionService sessionService = new SessionService(em);
         Session shareSession = sessionService.createSession(
                 recipient != null ? recipient : this.session.getUser(),
                 validFrom,
                 validUntil,
-                shareGotoPath(documentId));
+                shareGotoPath(document.getId()));
         if (shareSession == null) {
-            return new CrxResponse("ERROR", "The access token could not be created.");
+            return null;
         }
         DocumentShare share = new DocumentShare();
         share.setCreator(this.session.getUser());
         share.setDocument(document);
         share.setSharedWith(recipient);
+        share.setSharedGroup(group);
         share.setEmailAddress(email);
-        share.setMayWrite(Boolean.TRUE.equals(request.getMayWrite()));
+        share.setMayWrite(mayWrite);
         share.setValidFrom(validFrom);
         share.setValidUntil(validUntil);
         share.setToken(shareSession.getToken());
@@ -1192,15 +1227,15 @@ public CrxResponse addVersion(Long id, String comment,
             em.persist(share);
             em.getTransaction().commit();
         } catch (Exception e) {
-            logger.error("share: " + e.getMessage());
+            logger.error("createShareFor: " + e.getMessage());
             if (em.getTransaction().isActive()) {
                 em.getTransaction().rollback();
             }
             sessionService.deleteSession(shareSession);
-            return new CrxResponse("ERROR", "The access could not be stored: " + e.getMessage());
+            return null;
         }
         this.sendShareMail(share, document, baseUrl);
-        return new CrxResponse("OK", "The document was shared with " + email + ".");
+        return share;
     }
 
     /**

@@ -39,6 +39,14 @@ public class DocumentShare extends AbstractEntity {
     @JoinColumn(name="sharedWith_id", columnDefinition ="BIGINT UNSIGNED")
     private User sharedWith;
 
+    /**
+     * The group the share was created for. When a document is shared with a
+     * group one share per member is created; this field documents the origin.
+     */
+    @ManyToOne
+    @JoinColumn(name="sharedGroup_id", columnDefinition ="BIGINT UNSIGNED")
+    private Group sharedGroup;
+
     @Column(name = "emailAddress", length = 256)
     @Size(max=256, message="emailAddress must not be longer then 256 characters.")
     private String emailAddress = "";
@@ -63,6 +71,9 @@ public class DocumentShare extends AbstractEntity {
 
     @Transient
     private Long userId;
+
+    @Transient
+    private Long groupId;
 
     public DocumentShare() {
         super();
@@ -98,6 +109,22 @@ public class DocumentShare extends AbstractEntity {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Group getSharedGroup() {
+        return sharedGroup;
+    }
+
+    public void setSharedGroup(Group sharedGroup) {
+        this.sharedGroup = sharedGroup;
+    }
+
+    public Long getGroupId() {
+        return this.sharedGroup != null ? this.sharedGroup.getId() : this.groupId;
+    }
+
+    public void setGroupId(Long groupId) {
+        this.groupId = groupId;
     }
 
     public String getEmailAddress() {
