@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import javax.persistence.*;
 import javax.validation.constraints.Size;
 import java.util.Date;
+import java.util.List;
 
 /**
  * External share of a document.
@@ -75,6 +76,12 @@ public class DocumentShare extends AbstractEntity {
     @Transient
     private Long groupId;
 
+    @Transient
+    private List<Long> userIds;
+
+    @Transient
+    private List<Long> groupIds;
+
     public DocumentShare() {
         super();
     }
@@ -125,6 +132,22 @@ public class DocumentShare extends AbstractEntity {
 
     public void setGroupId(Long groupId) {
         this.groupId = groupId;
+    }
+
+    public List<Long> getUserIds() {
+        return userIds;
+    }
+
+    public void setUserIds(List<Long> userIds) {
+        this.userIds = userIds;
+    }
+
+    public List<Long> getGroupIds() {
+        return groupIds;
+    }
+
+    public void setGroupIds(List<Long> groupIds) {
+        this.groupIds = groupIds;
     }
 
     public String getEmailAddress() {

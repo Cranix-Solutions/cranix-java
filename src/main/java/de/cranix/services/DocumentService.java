@@ -1136,10 +1136,9 @@ public CrxResponse addVersion(Long id, String comment,
     }
 
     /**
-     * Creates an external share for a document: a token session limited to the
-     * trusted viewer page and an email with the link is sent to the recipient.
-     * A recipient can be an internal user, an external email address or a group.
-     * Sharing with a group creates one share per member.
+     * Creates external shares for a document: one token session and email per
+     * recipient. Recipients can be internal users, groups (one share per member)
+     * and external email addresses. User and group can be given as lists.
      */
     public CrxResponse share(Long documentId, DocumentShare request, String baseUrl) {
         Document document = em.find(Document.class, documentId);
@@ -1156,49 +1155,60 @@ public CrxResponse addVersion(Long id, String comment,
         }
         boolean mayWrite = Boolean.TRUE.equals(request.getMayWrite());
 
-        // Sharing with a group creates one share for every member of the group.
-        if (request.getGroupId() != null && request.getGroupId() > 0) {
-            Group group = em.find(Group.class, request.getGroupId());
-            if (group == null) {
-                return new CrxResponse("ERROR", "Group was not found.");
+        List<Long> userIds = new ArrayList<>();
+        List<Long> groupIds = new ArrayList<>();
+        if (request.getUserIds() != null) {
+            for (Long id : request.getUserIds()) {
+                if (id != null && id > 0 && !userIds.contains(id)) { userIds.add(id); }
             }
-            int count = 0;
+        }
+        if (request.getUserId() != null && request.getUserId() > 0 && !userIds.contains(request.getUserId())) {
+            userIds.add(request.getUserId());
+        }
+        if (request.getGroupIds() != null) {
+            for (Long id : request.getGroupIds()) {
+                if (id != null && id > 0 && !groupIds.contains(id)) { groupIds.add(id); }
+            }
+        }
+        if (request.getGroupId() != null && request.getGroupId() > 0 && !groupIds.contains(request.getGroupId())) {
+            groupIds.add(request.getGroupId());
+        }
+        String email = request.getEmailAddress() == null ? "" : request.getEmailAddress().trim();
+
+        if (userIds.isEmpty() && groupIds.isEmpty() && email.isEmpty()) {
+            return new CrxResponse("ERROR", "A user, a group or an email address must be given.");
+        }
+
+        int count = 0;
+        for (Long userId : userIds) {
+            User user = em.find(User.class, userId);
+            if (user == null) { continue; }
+            String userEmail = (user.getEmailAddress() == null || user.getEmailAddress().isEmpty())
+                    ? user.getUid() : user.getEmailAddress();
+            if (this.createShareFor(document, user, null, userEmail, mayWrite, validFrom, validUntil, baseUrl) != null) {
+                count++;
+            }
+        }
+        for (Long groupId : groupIds) {
+            Group group = em.find(Group.class, groupId);
+            if (group == null) { continue; }
             for (User member : group.getUsers()) {
-                String email = (member.getEmailAddress() == null || member.getEmailAddress().isEmpty())
+                String memberEmail = (member.getEmailAddress() == null || member.getEmailAddress().isEmpty())
                         ? member.getUid() : member.getEmailAddress();
-                if (this.createShareFor(document, member, group, email, mayWrite, validFrom, validUntil, baseUrl) != null) {
+                if (this.createShareFor(document, member, group, memberEmail, mayWrite, validFrom, validUntil, baseUrl) != null) {
                     count++;
                 }
             }
-            if (count == 0) {
-                return new CrxResponse("ERROR", "The group has no members to share the document with.");
-            }
-            return new CrxResponse("OK", "The document was shared with " + count
-                    + " members of " + group.getName() + ".");
         }
-
-        User recipient = null;
-        if (request.getUserId() != null && request.getUserId() > 0) {
-            recipient = em.find(User.class, request.getUserId());
-            if (recipient == null) {
-                return new CrxResponse("ERROR", "User was not found.");
+        if (!email.isEmpty()) {
+            if (this.createShareFor(document, null, null, email, mayWrite, validFrom, validUntil, baseUrl) != null) {
+                count++;
             }
         }
-        String email = request.getEmailAddress() == null ? "" : request.getEmailAddress().trim();
-        if (recipient != null && email.isEmpty()) {
-            email = recipient.getEmailAddress() == null ? "" : recipient.getEmailAddress();
+        if (count == 0) {
+            return new CrxResponse("ERROR", "No recipient could be shared with.");
         }
-        if (recipient == null && email.isEmpty()) {
-            return new CrxResponse("ERROR", "A user, a group or an email address must be given.");
-        }
-        if (email.isEmpty()) {
-            return new CrxResponse("ERROR", "No email address is known for the recipient.");
-        }
-        DocumentShare share = this.createShareFor(document, recipient, null, email, mayWrite, validFrom, validUntil, baseUrl);
-        if (share == null) {
-            return new CrxResponse("ERROR", "The access could not be stored.");
-        }
-        return new CrxResponse("OK", "The document was shared with " + email + ".");
+        return new CrxResponse("OK", "The document was shared with " + count + " recipients.");
     }
 
     private DocumentShare createShareFor(Document document, User recipient, Group group, String email,
