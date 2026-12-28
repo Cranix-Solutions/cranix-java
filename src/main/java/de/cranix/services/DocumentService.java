@@ -19,7 +19,9 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 import static de.cranix.helper.CranixConstants.cranixDocumentsDir;
@@ -772,6 +774,17 @@ public CrxResponse addVersion(Long id, String comment,
         } else if (!this.mayWrite(document)) {
             throw new WebApplicationException(403);
         }
+        return this.storeVersion(document, comment, contentType, fileInputStream, contentDispositionHeader);
+    }
+
+    /**
+     * Stores the uploaded stream as the next version of the document. The caller
+     * is responsible for the access checks.
+     */
+    private CrxResponse storeVersion(Document document, String comment, String contentType,
+                                     InputStream fileInputStream,
+                                     FormDataContentDisposition contentDispositionHeader) {
+        Long id = document.getId();
         String fileName = this.sanitizeFileName(contentDispositionHeader.getFileName());
         int versionNumber = 0;
         for (DocumentVersion version : document.getVersions()) {
@@ -1060,5 +1073,282 @@ public CrxResponse addVersion(Long id, String comment,
             }
         }
         return null;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* External sharing                                                    */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Prefix of the gotoPath of a document share session. The trusted viewer
+     * page of a document is reachable under trusted/registerDocument/&lt;id&gt;.
+     */
+    public static final String SHARE_GOTO_PREFIX = "trusted/registerDocument/";
+
+    private String shareGotoPath(Long documentId) {
+        return SHARE_GOTO_PREFIX + documentId;
+    }
+
+    /**
+     * Validates that the current session is a share token session belonging to
+     * the given document and returns the matching DocumentShare.
+     *
+     * @param documentId the document the token must belong to
+     * @return the DocumentShare of the token
+     */
+    private DocumentShare validateTrustedSession(Long documentId) {
+        if (this.session == null || this.session.getGotoPath() == null
+                || !this.session.getGotoPath().equals(shareGotoPath(documentId))) {
+            throw new WebApplicationException(403);
+        }
+        DocumentShare share = null;
+        if (this.session.getToken() != null && !this.session.getToken().isEmpty()) {
+            List<?> result = em.createNamedQuery("DocumentShare.findByToken")
+                    .setParameter("token", this.session.getToken())
+                    .setMaxResults(1)
+                    .getResultList();
+            if (!result.isEmpty()) {
+                share = (DocumentShare) result.get(0);
+            }
+        }
+        if (share == null || share.getDocument() == null
+                || !share.getDocument().getId().equals(documentId)) {
+            throw new WebApplicationException(403);
+        }
+        return share;
+    }
+
+    /**
+     * Lists the external shares of a document. Only users who may write the
+     * document can manage its shares.
+     */
+    public List<DocumentShare> getShares(Long documentId) {
+        Document document = em.find(Document.class, documentId);
+        if (document == null) {
+            throw new WebApplicationException(404);
+        }
+        if (!this.mayWrite(document)) {
+            throw new WebApplicationException(403);
+        }
+        return (List<DocumentShare>) em.createNamedQuery("DocumentShare.findByDocument")
+                .setParameter("documentId", documentId)
+                .getResultList();
+    }
+
+    /**
+     * Creates an external share for a document: a token session limited to the
+     * trusted viewer page and an email with the link is sent to the recipient.
+     */
+    public CrxResponse share(Long documentId, DocumentShare request, String baseUrl) {
+        Document document = em.find(Document.class, documentId);
+        if (document == null) {
+            return new CrxResponse("ERROR", "Document was not found.");
+        }
+        if (!this.mayWrite(document)) {
+            throw new WebApplicationException(403);
+        }
+        User recipient = null;
+        if (request.getUserId() != null && request.getUserId() > 0) {
+            recipient = em.find(User.class, request.getUserId());
+            if (recipient == null) {
+                return new CrxResponse("ERROR", "User was not found.");
+            }
+        }
+        String email = request.getEmailAddress() == null ? "" : request.getEmailAddress().trim();
+        if (recipient != null && email.isEmpty()) {
+            email = recipient.getEmailAddress() == null ? "" : recipient.getEmailAddress();
+        }
+        if (recipient == null && email.isEmpty()) {
+            return new CrxResponse("ERROR", "A user or an email address must be given.");
+        }
+        if (email.isEmpty()) {
+            return new CrxResponse("ERROR", "No email address is known for the recipient.");
+        }
+        Date validFrom = request.getValidFrom() == null ? new Date() : request.getValidFrom();
+        Date validUntil = request.getValidUntil();
+        if (validUntil != null && validUntil.before(validFrom)) {
+            return new CrxResponse("ERROR", "The end of the access must be after its begin.");
+        }
+        SessionService sessionService = new SessionService(em);
+        Session shareSession = sessionService.createSession(
+                recipient != null ? recipient : this.session.getUser(),
+                validFrom,
+                validUntil,
+                shareGotoPath(documentId));
+        if (shareSession == null) {
+            return new CrxResponse("ERROR", "The access token could not be created.");
+        }
+        DocumentShare share = new DocumentShare();
+        share.setCreator(this.session.getUser());
+        share.setDocument(document);
+        share.setSharedWith(recipient);
+        share.setEmailAddress(email);
+        share.setMayWrite(Boolean.TRUE.equals(request.getMayWrite()));
+        share.setValidFrom(validFrom);
+        share.setValidUntil(validUntil);
+        share.setToken(shareSession.getToken());
+        try {
+            em.getTransaction().begin();
+            em.persist(share);
+            em.getTransaction().commit();
+        } catch (Exception e) {
+            logger.error("share: " + e.getMessage());
+            if (em.getTransaction().isActive()) {
+                em.getTransaction().rollback();
+            }
+            sessionService.deleteSession(shareSession);
+            return new CrxResponse("ERROR", "The access could not be stored: " + e.getMessage());
+        }
+        this.sendShareMail(share, document, baseUrl);
+        return new CrxResponse("OK", "The document was shared with " + email + ".");
+    }
+
+    /**
+     * Revokes an external share: the token session and the share are removed.
+     */
+    public CrxResponse revokeShare(Long documentId, Long shareId) {
+        Document document = em.find(Document.class, documentId);
+        if (document == null) {
+            throw new WebApplicationException(404);
+        }
+        if (!this.mayWrite(document)) {
+            throw new WebApplicationException(403);
+        }
+        DocumentShare share = em.find(DocumentShare.class, shareId);
+        if (share == null || share.getDocument() == null
+                || !share.getDocument().getId().equals(documentId)) {
+            return new CrxResponse("ERROR", "The share was not found.");
+        }
+        try {
+            if (share.getToken() != null && !share.getToken().isEmpty()) {
+                SessionService sessionService = new SessionService(em);
+                Session shareSession = sessionService.getByToken(share.getToken());
+                if (shareSession != null) {
+                    sessionService.deleteSession(shareSession);
+                }
+            }
+            em.getTransaction().begin();
+            em.remove(share);
+            em.getTransaction().commit();
+            return new CrxResponse("OK", "The access was revoked successfully.");
+        } catch (Exception e) {
+            logger.error("revokeShare: " + e.getMessage());
+            if (em.getTransaction().isActive()) {
+                em.getTransaction().rollback();
+            }
+            return new CrxResponse("ERROR", "The access could not be revoked: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Delivers the metadata of a document for a valid share token. The mayWrite
+     * flag is taken from the share instead of the internal access rights.
+     */
+    public Document getFree(Long documentId) {
+        Document document = em.find(Document.class, documentId);
+        if (document == null) {
+            throw new WebApplicationException(404);
+        }
+        DocumentShare share = this.validateTrustedSession(documentId);
+        this.loadLazyCollections(document);
+        document.setMayWrite(Boolean.TRUE.equals(share.getMayWrite()));
+        return document;
+    }
+
+    /**
+     * Delivers the content of the current version for a valid share token.
+     */
+    public Response getFreeContent(Long documentId) {
+        Document document = em.find(Document.class, documentId);
+        if (document == null) {
+            throw new WebApplicationException(404);
+        }
+        this.validateTrustedSession(documentId);
+        DocumentVersion version = document.getCurrentVersionObject();
+        if (version == null) {
+            throw new WebApplicationException(404);
+        }
+        return this.buildContentResponse(version);
+    }
+
+    /**
+     * Delivers the content of a version for a valid share token.
+     */
+    public Response getFreeVersionContent(Long documentId, int versionNumber) {
+        Document document = em.find(Document.class, documentId);
+        if (document == null) {
+            throw new WebApplicationException(404);
+        }
+        this.validateTrustedSession(documentId);
+        DocumentVersion version = this.getVersion(document, versionNumber);
+        if (version == null) {
+            throw new WebApplicationException(404);
+        }
+        return this.buildContentResponse(version);
+    }
+
+    /**
+     * Stores a new version of the document for a valid share token that grants
+     * write access.
+     */
+    public CrxResponse addFreeVersion(Long documentId, String comment, String contentType,
+                                      InputStream fileInputStream,
+                                      FormDataContentDisposition contentDispositionHeader) {
+        if (contentDispositionHeader == null || contentDispositionHeader.getFileName() == null
+                || contentDispositionHeader.getFileName().isEmpty()) {
+            return new CrxResponse("ERROR", "A file must be uploaded.");
+        }
+        Document document = em.find(Document.class, documentId);
+        if (document == null) {
+            throw new WebApplicationException(404);
+        }
+        DocumentShare share = this.validateTrustedSession(documentId);
+        if (!Boolean.TRUE.equals(share.getMayWrite())) {
+            throw new WebApplicationException(403);
+        }
+        return this.storeVersion(document, comment, contentType, fileInputStream, contentDispositionHeader);
+    }
+
+    private void sendShareMail(DocumentShare share, Document document, String baseUrl) {
+        try {
+            String link = baseUrl == null ? "" : baseUrl;
+            if (!link.endsWith("/")) {
+                link = link + "/";
+            }
+            link = link + "?token=" + share.getToken();
+            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm");
+            StringBuilder body = new StringBuilder();
+            body.append("<p>A document was shared with you.</p>");
+            body.append("<p><b>").append(this.escapeHtml(document.getName())).append("</b></p>");
+            if (share.getValidFrom() != null || share.getValidUntil() != null) {
+                body.append("<p>");
+                if (share.getValidFrom() != null) {
+                    body.append("Valid from: ").append(fmt.format(share.getValidFrom())).append("<br>");
+                }
+                if (share.getValidUntil() != null) {
+                    body.append("Valid until: ").append(fmt.format(share.getValidUntil())).append("<br>");
+                }
+                body.append("</p>");
+            }
+            body.append("<p><a href=\"").append(link).append("\">Open the document</a></p>");
+            body.append("<p>").append(link).append("</p>");
+            MailSendRequest request = new MailSendRequest();
+            request.setTo(share.getEmailAddress());
+            request.setSubject("Document shared with you: " + document.getName());
+            request.setBody(body.toString());
+            CrxResponse response = new MailService(this.session, this.em).sendMail(request, null);
+            if (!"OK".equals(response.getCode())) {
+                logger.warn("sendShareMail: " + response.getValue());
+            }
+        } catch (Exception e) {
+            logger.error("sendShareMail: " + e.getMessage());
+        }
+    }
+
+    private String escapeHtml(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 }

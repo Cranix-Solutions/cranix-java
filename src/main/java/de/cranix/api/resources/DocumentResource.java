@@ -4,6 +4,7 @@ import de.cranix.dao.CrxResponse;
 import de.cranix.dao.Document;
 import de.cranix.dao.DocumentFolder;
 import de.cranix.dao.DocumentRight;
+import de.cranix.dao.DocumentShare;
 import de.cranix.dao.DocumentVersion;
 import de.cranix.dao.Session;
 import de.cranix.helper.CrxEntityManagerFactory;
@@ -18,9 +19,12 @@ import org.glassfish.jersey.media.multipart.FormDataBodyPart;
 import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
 import org.glassfish.jersey.media.multipart.FormDataParam;
 
+import javax.annotation.security.PermitAll;
 import javax.annotation.security.RolesAllowed;
 import javax.persistence.EntityManager;
+import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.*;
+import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import java.io.InputStream;
@@ -487,5 +491,147 @@ public class DocumentResource {
         CrxResponse resp = new DocumentService(session, em).moveToRoot(documentId);
         em.close();
         return resp;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* External sharing                                                    */
+    /* ------------------------------------------------------------------ */
+
+    @POST
+    @Path("{documentId}/shares")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @ApiOperation(value = "Shares a document with a user or an external email address. " +
+            "Creates a time limited token and sends the link by email.")
+    @ApiResponses(value = {
+            @ApiResponse(code = 500, message = "Server broken, please contact administrator")})
+    @RolesAllowed("documents.modify")
+    public CrxResponse shareDocument(
+            @ApiParam(hidden = true) @Auth Session session,
+            @Context HttpServletRequest req,
+            @PathParam("documentId") Long documentId,
+            DocumentShare share
+    ) {
+        EntityManager em = CrxEntityManagerFactory.instance().createEntityManager();
+        CrxResponse resp = new DocumentService(session, em).share(documentId, share, this.baseUrlOf(req));
+        em.close();
+        return resp;
+    }
+
+    @GET
+    @Path("{documentId}/shares")
+    @ApiOperation(value = "Lists the external shares of a document.")
+    @ApiResponses(value = {
+            @ApiResponse(code = 500, message = "Server broken, please contact administrator")})
+    @RolesAllowed("documents.modify")
+    public List<DocumentShare> getShares(
+            @ApiParam(hidden = true) @Auth Session session,
+            @PathParam("documentId") Long documentId
+    ) {
+        EntityManager em = CrxEntityManagerFactory.instance().createEntityManager();
+        List<DocumentShare> resp = new DocumentService(session, em).getShares(documentId);
+        em.close();
+        return resp;
+    }
+
+    @DELETE
+    @Path("{documentId}/shares/{shareId}")
+    @ApiOperation(value = "Revokes an external share of a document.")
+    @ApiResponses(value = {
+            @ApiResponse(code = 500, message = "Server broken, please contact administrator")})
+    @RolesAllowed("documents.modify")
+    public CrxResponse revokeShare(
+            @ApiParam(hidden = true) @Auth Session session,
+            @PathParam("documentId") Long documentId,
+            @PathParam("shareId") Long shareId
+    ) {
+        EntityManager em = CrxEntityManagerFactory.instance().createEntityManager();
+        CrxResponse resp = new DocumentService(session, em).revokeShare(documentId, shareId);
+        em.close();
+        return resp;
+    }
+
+    @GET
+    @Path("{documentId}/free")
+    @ApiOperation(value = "Gets the metadata of a document for a valid share token.")
+    @ApiResponses(value = {
+            @ApiResponse(code = 500, message = "Server broken, please contact administrator")})
+    @PermitAll
+    public Document getFree(
+            @ApiParam(hidden = true) @Auth Session session,
+            @PathParam("documentId") Long documentId
+    ) {
+        EntityManager em = CrxEntityManagerFactory.instance().createEntityManager();
+        Document resp = new DocumentService(session, em).getFree(documentId);
+        em.close();
+        return resp;
+    }
+
+    @GET
+    @Path("{documentId}/free/content")
+    @ApiOperation(value = "Gets the content of a document for a valid share token.")
+    @ApiResponses(value = {
+            @ApiResponse(code = 500, message = "Server broken, please contact administrator")})
+    @PermitAll
+    public Response getFreeContent(
+            @ApiParam(hidden = true) @Auth Session session,
+            @PathParam("documentId") Long documentId
+    ) {
+        EntityManager em = CrxEntityManagerFactory.instance().createEntityManager();
+        Response resp = new DocumentService(session, em).getFreeContent(documentId);
+        em.close();
+        return resp;
+    }
+
+    @GET
+    @Path("{documentId}/free/versions/{versionNumber}/content")
+    @ApiOperation(value = "Gets the content of a version for a valid share token.")
+    @ApiResponses(value = {
+            @ApiResponse(code = 500, message = "Server broken, please contact administrator")})
+    @PermitAll
+    public Response getFreeVersionContent(
+            @ApiParam(hidden = true) @Auth Session session,
+            @PathParam("documentId") Long documentId,
+            @PathParam("versionNumber") Integer versionNumber
+    ) {
+        EntityManager em = CrxEntityManagerFactory.instance().createEntityManager();
+        Response resp = new DocumentService(session, em).getFreeVersionContent(documentId, versionNumber);
+        em.close();
+        return resp;
+    }
+
+    @POST
+    @Path("{documentId}/free/versions")
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @ApiOperation(value = "Stores a new version of a document for a share token with write access.")
+    @ApiResponses(value = {
+            @ApiResponse(code = 500, message = "Server broken, please contact administrator")})
+    @PermitAll
+    public CrxResponse addFreeVersion(
+            @ApiParam(hidden = true) @Auth Session session,
+            @PathParam("documentId") Long documentId,
+            @FormDataParam("comment") String comment,
+            @FormDataParam("file") final InputStream fileInputStream,
+            @FormDataParam("file") final FormDataContentDisposition contentDispositionHeader,
+            @FormDataParam("file") final FormDataBodyPart filePart
+    ) {
+        EntityManager em = CrxEntityManagerFactory.instance().createEntityManager();
+        String contentType = filePart != null && filePart.getMediaType() != null ? filePart.getMediaType().toString() : null;
+        CrxResponse resp = new DocumentService(session, em)
+                .addFreeVersion(documentId, comment, contentType, fileInputStream, contentDispositionHeader);
+        em.close();
+        return resp;
+    }
+
+    /**
+     * Builds the public base url of this CRANIX server from the incoming request.
+     */
+    private String baseUrlOf(HttpServletRequest req) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(req.getScheme()).append("://").append(req.getServerName());
+        int port = req.getServerPort();
+        if (port > 0 && port != 80 && port != 443) {
+            sb.append(":").append(port);
+        }
+        return sb.toString();
     }
 }
